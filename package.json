@@ -13,11 +13,11 @@
   "author": "licongsheng",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/licongsheng/pi-provider-tokenplus.git"
+    "url": "git+https://github.com/RebornLe/pi-provider-tokenplus.git"
   },
-  "homepage": "https://github.com/licongsheng/pi-provider-tokenplus#readme",
+  "homepage": "https://github.com/RebornLe/pi-provider-tokenplus#readme",
   "bugs": {
-    "url": "https://github.com/licongsheng/pi-provider-tokenplus/issues"
+    "url": "https://github.com/RebornLe/pi-provider-tokenplus/issues"
   },
   "type": "module",
   "files": [

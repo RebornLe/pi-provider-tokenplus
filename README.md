@@ -38,7 +38,9 @@ pi auth check --provider tokenplus
 ```bash
 gh auth login
 cd /Users/licongsheng/CodeSpace/pi-provider-tokenplus
-gh repo create pi-provider-tokenplus --public --source=. --remote=origin --push
+# 仓库：https://github.com/RebornLe/pi-provider-tokenplus
+# gh repo create pi-provider-tokenplus --public --source=. --remote=origin --push
+# 若已有 origin：git remote set-url origin git@github.com:RebornLe/pi-provider-tokenplus.git && git push -u origin master
 
 npm login --registry=https://registry.npmjs.org
 npm publish
