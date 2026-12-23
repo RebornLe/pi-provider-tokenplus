@@ -1,0 +1,40 @@
+{
+  "name": "pi-provider-tokenplus",
+  "version": "1.0.0",
+  "description": "Pi extension: TokenPlus provider — /login tokenplus stores the API key, model catalog from GET /v1/models, OpenAI Chat Completions at api.tokenplus.cn",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "tokenplus",
+    "provider",
+    "openai-compatible"
+  ],
+  "license": "MIT",
+  "author": "licongsheng",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/licongsheng/pi-provider-tokenplus.git"
+  },
+  "homepage": "https://github.com/licongsheng/pi-provider-tokenplus#readme",
+  "bugs": {
+    "url": "https://github.com/licongsheng/pi-provider-tokenplus/issues"
+  },
+  "type": "module",
+  "files": [
+    "extensions/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/tokenplus.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
