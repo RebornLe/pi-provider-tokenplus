@@ -31,6 +31,21 @@ pi auth check --provider tokenplus
 
 在 `/model` 中选择 `tokenplus/<平台模型标识>`，标识来自 TokenPlus 模型广场（例如 `deepseek/deepseek-v4.1-flash`）。
 
+## 发布（维护者）
+
+本目录含 `.npmrc`，发布目标为 **registry.npmjs.org**（与 pi.dev/packages 索引一致；勿用全局 npmmirror 注册表发布此包）。
+
+```bash
+gh auth login
+cd /Users/licongsheng/CodeSpace/pi-provider-tokenplus
+gh repo create pi-provider-tokenplus --public --source=. --remote=origin --push
+
+npm login --registry=https://registry.npmjs.org
+npm publish
+```
+
+安装：`pi install npm:pi-provider-tokenplus`
+
 ## License
 
 MIT
