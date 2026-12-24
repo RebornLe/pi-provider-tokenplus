@@ -24,6 +24,7 @@ pi auth check --provider tokenplus
 ## 模型目录
 
 - 按当前 API Key 与项目策略过滤的 chat 模型列表
+- 与公开模型广场元数据合并，补全思考能力、图片输入与最大输出声明
 - 启动与每次 `session_start` 后台刷新；缓存到 `models-store.json`
 - `/tp-models-refresh` 手动强制刷新
 

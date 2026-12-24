@@ -9,7 +9,7 @@
  *   export TOKENPLUS_API_KEY=sk-...      环境变量（已保存的 key 优先）
  *
  * 模型目录：GET /v1/models（按 API Key 所属项目过滤），缓存到 models-store.json；
- * 每次 session_start 后台刷新；/tp-models-refresh 手动强制刷新。
+ * 公开模型广场补充思考能力与最大输出；每次 session_start 后台刷新；/tp-models-refresh 手动强制刷新。
  */
 import {
 	createProvider,
@@ -24,6 +24,7 @@ const PROVIDER_ID = "tokenplus";
 const PROVIDER_NAME = "TokenPlus";
 const BASE_URL = "https://api.tokenplus.cn/v1";
 const MODELS_URL = `${BASE_URL}/models`;
+const PORTAL_MODELS_URL = "https://www.tokenplus.cn/portal/api/v1/models";
 const ENV_API_KEY = "TOKENPLUS_API_KEY";
 
 /** 目录缺 context_length 时的保守兜底。 */
@@ -32,6 +33,8 @@ const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 8_192;
 /** 单页拉取上限（接口最大 1000）。 */
 const PAGE_LIMIT = 1_000;
+/** 广场目录单页上限（实测最大 100）。 */
+const PORTAL_PAGE_SIZE = 100;
 
 type TokenPlusModel = Model<"openai-completions">;
 
@@ -53,30 +56,164 @@ interface TokenPlusModelsPayload {
 	links?: { next?: string };
 }
 
+/** 公开模型广场单条记录（用于 capabilities / 模态 / 最大输出）。 */
+interface PortalModelItem {
+	model_slug?: string;
+	capabilities?: string[];
+	input_modalities?: string[];
+	max_output_tokens?: number | null;
+}
+
+interface PortalModelsPayload {
+	status?: string;
+	data?: {
+		items?: PortalModelItem[];
+		has_more?: boolean;
+		page?: number;
+		page_size?: number;
+		total?: number;
+	};
+}
+
+/** 按 model_slug 索引的广场元数据。 */
+interface PortalModelMeta {
+	capabilities: readonly string[];
+	inputModalities: readonly string[];
+	maxOutputTokens?: number;
+}
+
+type PortalModelIndex = ReadonlyMap<string, PortalModelMeta>;
+
 function resolveApiKey(context: RefreshModelsContext): string | undefined {
 	const stored = context.credential?.type === "api_key" ? context.credential.key : undefined;
 	return stored ?? process.env[ENV_API_KEY];
 }
 
+/**
+ * 分页拉取公开模型广场目录；失败时返回空 Map，不阻断鉴权目录刷新。
+ * @param signal 取消信号，与 Pi refresh 一致
+ */
+async function fetchPortalModelIndex(signal: AbortSignal | undefined): Promise<PortalModelIndex> {
+	const index = new Map<
+		string,
+		{ capabilities: string[]; inputModalities: string[]; maxOutputTokens?: number }
+	>();
+	let page = 1;
+
+	try {
+		for (;;) {
+			const url = new URL(PORTAL_MODELS_URL);
+			url.searchParams.set("page", String(page));
+			url.searchParams.set("page_size", String(PORTAL_PAGE_SIZE));
+
+			const response = await fetch(url, {
+				headers: { accept: "application/json" },
+				signal,
+			});
+			if (!response.ok) {
+				break;
+			}
+
+			const payload = (await response.json()) as PortalModelsPayload;
+			const data = payload.data;
+			const items = data?.items ?? [];
+			for (const item of items) {
+				const slug = item.model_slug?.trim();
+				if (!slug) continue;
+				const maxOut =
+					typeof item.max_output_tokens === "number" && item.max_output_tokens > 0
+						? item.max_output_tokens
+						: undefined;
+				index.set(slug, {
+					capabilities: item.capabilities ?? [],
+					inputModalities: item.input_modalities ?? [],
+					maxOutputTokens: maxOut,
+				});
+			}
+
+			if (!data?.has_more || items.length === 0) {
+				break;
+			}
+			page += 1;
+		}
+	} catch {
+		// fail-open：思考/最大输出回退到 /v1/models 字段
+	}
+
+	return index;
+}
+
 function supportsReasoningParameters(parameters: readonly string[]): boolean {
 	for (const name of parameters) {
-		if (name === "reasoning_effort" || name === "thinking" || name === "enable_thinking") return true;
+		if (
+			name === "reasoning" ||
+			name === "reasoning_effort" ||
+			name === "include_reasoning" ||
+			name === "thinking" ||
+			name === "enable_thinking"
+		) {
+			return true;
+		}
 	}
 	return false;
 }
 
-function hasImageInput(entry: TokenPlusModelEntry): boolean {
-	const modalities = entry.architecture?.input_modalities ?? [];
-	for (const modality of modalities) {
+/**
+ * 是否支持思考：广场 capabilities 或 supported_parameters 任一命中。
+ * @param portal 广场索引项，可为 undefined
+ */
+function modelSupportsReasoning(entry: TokenPlusModelEntry, portal: PortalModelMeta | undefined): boolean {
+	const caps = portal?.capabilities ?? [];
+	for (const cap of caps) {
+		if (cap === "reasoning") return true;
+	}
+	return supportsReasoningParameters(entry.supported_parameters ?? []);
+}
+
+function modalitiesIncludeImage(modalities: readonly string[] | undefined): boolean {
+	for (const modality of modalities ?? []) {
 		if (modality.toLowerCase() === "image") return true;
 	}
 	return false;
 }
 
+/**
+ * Pi 仅支持 text/image 输入；优先 /v1/models，缺失时回退广场模态。
+ */
+function modelInput(entry: TokenPlusModelEntry, portal: PortalModelMeta | undefined): ("text" | "image")[] {
+	const apiModalities = entry.architecture?.input_modalities;
+	if (modalitiesIncludeImage(apiModalities)) {
+		return ["text", "image"];
+	}
+	if (apiModalities && apiModalities.length > 0) {
+		return ["text"];
+	}
+	if (modalitiesIncludeImage(portal?.inputModalities)) {
+		return ["text", "image"];
+	}
+	return ["text"];
+}
+
+/** 最大输出 token；广场有正数时用广场值，否则默认。 */
+function modelMaxTokens(portal: PortalModelMeta | undefined): number {
+	const n = portal?.maxOutputTokens;
+	if (typeof n === "number" && n > 0) {
+		return n;
+	}
+	return DEFAULT_MAX_TOKENS;
+}
+
 /** 单条目录 → Pi chat model。 */
-function modelFromEntry(entry: TokenPlusModelEntry, id: string): TokenPlusModel {
-	const supported = entry.supported_parameters ?? [];
-	const reasoning = supportsReasoningParameters(supported);
+function modelFromEntry(
+	entry: TokenPlusModelEntry,
+	id: string,
+	portalIndex: PortalModelIndex,
+): TokenPlusModel {
+	const portal = portalIndex.get(id);
+	const reasoning = modelSupportsReasoning(entry, portal);
+	const maxTokens = modelMaxTokens(portal);
+	const input = modelInput(entry, portal);
+
 	return {
 		id,
 		api: "openai-completions",
@@ -84,13 +221,14 @@ function modelFromEntry(entry: TokenPlusModelEntry, id: string): TokenPlusModel 
 		baseUrl: BASE_URL,
 		name: entry.name?.trim() || id,
 		reasoning,
-		input: hasImageInput(entry) ? ["text", "image"] : ["text"],
+		...(reasoning ? { thinkingLevelMap: { off: "none" } } : {}),
+		input,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow:
 			typeof entry.context_length === "number" && entry.context_length > 0
 				? entry.context_length
 				: DEFAULT_CONTEXT_WINDOW,
-		maxTokens: DEFAULT_MAX_TOKENS,
+		maxTokens,
 		compat: {
 			supportsStore: false,
 			supportsDeveloperRole: false,
@@ -107,6 +245,8 @@ async function fetchModelCatalog(context: RefreshModelsContext): Promise<TokenPl
 	if (!apiKey) {
 		throw new Error("TokenPlus API key is not configured");
 	}
+
+	const portalIndex = await fetchPortalModelIndex(context.signal);
 
 	const seen = new Set<string>();
 	const models: TokenPlusModel[] = [];
@@ -133,7 +273,7 @@ async function fetchModelCatalog(context: RefreshModelsContext): Promise<TokenPl
 			const id = entry.id?.trim();
 			if (!id || seen.has(id)) continue;
 			seen.add(id);
-			models.push(modelFromEntry(entry, id));
+			models.push(modelFromEntry(entry, id, portalIndex));
 		}
 
 		const total = payload.total_count;

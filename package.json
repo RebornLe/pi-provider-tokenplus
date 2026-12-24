@@ -1,6 +1,6 @@
 {
   "name": "pi-provider-tokenplus",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pi extension: TokenPlus provider — /login tokenplus stores the API key, model catalog from GET /v1/models, OpenAI Chat Completions at api.tokenplus.cn",
   "keywords": [
     "pi-package",
